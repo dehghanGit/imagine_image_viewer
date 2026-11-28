@@ -4,10 +4,42 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
 
-echo "Building Imagine (release)..."
-cargo build --release --manifest-path "$ROOT_DIR/Cargo.toml"
+TARGET_TRIPLE=""
+NO_INSTALL=0
+PACKAGE_DIST=0
 
-BUNDLE_DIR="$ROOT_DIR/target/release/bundle"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --target)
+            TARGET_TRIPLE="$2"
+            shift 2
+            ;;
+        --no-install)
+            NO_INSTALL=1
+            PACKAGE_DIST=1
+            shift
+            ;;
+        --package)
+            PACKAGE_DIST=1
+            shift
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
+echo "Building Imagine (release${TARGET_TRIPLE:+ for $TARGET_TRIPLE})..."
+if [ -n "$TARGET_TRIPLE" ]; then
+    cargo build --release --locked --target "$TARGET_TRIPLE" --manifest-path "$ROOT_DIR/Cargo.toml"
+    RELEASE_DIR="$ROOT_DIR/target/$TARGET_TRIPLE/release"
+else
+    cargo build --release --manifest-path "$ROOT_DIR/Cargo.toml"
+    RELEASE_DIR="$ROOT_DIR/target/release"
+fi
+
+BUNDLE_DIR="$RELEASE_DIR/bundle"
 APP_BUNDLE="$BUNDLE_DIR/Imagine.app"
 CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
@@ -16,7 +48,7 @@ RESOURCES_DIR="$CONTENTS/Resources"
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp "$ROOT_DIR/target/release/imagine" "$MACOS_DIR/imagine"
+cp "$RELEASE_DIR/imagine" "$MACOS_DIR/imagine"
 chmod +x "$MACOS_DIR/imagine"
 
 # Generate AppIcon.icns using Python (pure stdlib PNG) + sips + iconutil
@@ -192,14 +224,41 @@ PLIST
 # Ad-hoc sign so macOS Gatekeeper/LaunchServices accepts the bundle cleanly
 codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
 
-echo "Installing to /Applications/Imagine.app..."
-rm -rf "/Applications/Imagine.app"
-ditto "$APP_BUNDLE" "/Applications/Imagine.app"
+if [ "$PACKAGE_DIST" -eq 1 ]; then
+    DIST_DIR="$ROOT_DIR/target/dist"
+    mkdir -p "$DIST_DIR"
+    case "${TARGET_TRIPLE:-$(uname -m)}" in
+        aarch64-apple-darwin|arm64) ARCH_LABEL="macos-arm64" ;;
+        x86_64-apple-darwin|x86_64) ARCH_LABEL="macos-intel-x86_64" ;;
+        *) ARCH_LABEL="macos-${TARGET_TRIPLE:-unknown}" ;;
+    esac
 
-LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-if [ -x "$LSREGISTER" ]; then
-    "$LSREGISTER" -f "/Applications/Imagine.app"
+    ZIP_OUT="$DIST_DIR/Imagine-$ARCH_LABEL.zip"
+    rm -f "$ZIP_OUT"
+    ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_OUT"
+    echo "Packaged: $ZIP_OUT"
+
+    DMG_STAGE="$BUNDLE_DIR/dmg_stage"
+    DMG_OUT="$DIST_DIR/Imagine-$ARCH_LABEL.dmg"
+    rm -rf "$DMG_STAGE" "$DMG_OUT"
+    mkdir -p "$DMG_STAGE"
+    ditto "$APP_BUNDLE" "$DMG_STAGE/Imagine.app"
+    ln -s /Applications "$DMG_STAGE/Applications"
+    hdiutil create -volname "Imagine" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT" >/dev/null
+    rm -rf "$DMG_STAGE"
+    echo "Packaged: $DMG_OUT"
 fi
 
-echo "Done: /Applications/Imagine.app"
-echo "Note: On first launch of Imagine.app, it will automatically set itself as the default image viewer."
+if [ "$NO_INSTALL" -eq 0 ]; then
+    echo "Installing to /Applications/Imagine.app..."
+    rm -rf "/Applications/Imagine.app"
+    ditto "$APP_BUNDLE" "/Applications/Imagine.app"
+
+    LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    if [ -x "$LSREGISTER" ]; then
+        "$LSREGISTER" -f "/Applications/Imagine.app"
+    fi
+
+    echo "Done: /Applications/Imagine.app"
+    echo "Note: On first launch of Imagine.app, it will automatically set itself as the default image viewer."
+fi
