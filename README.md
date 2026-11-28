@@ -2,10 +2,13 @@
 
 A fast, full-featured cross-platform image viewer, inspector, and editor built in Rust with `eframe`/`egui` and `image`.
 
+![Imagine Screenshot](assets/screenshot.png)
+
 ## UI & Workflow
 
-- **Full-Window Viewer**: Images open edge-to-edge filling the full window above the bottom filmstrip.
-- **Right-Click Context Menu**: All file, navigation, view, editing, annotation, and inspector tools live in the right-click menu on the canvas.
+- **Full-Window Viewer**: Images open edge-to-edge filling the full window with a modern auto-hiding macOS-style floating Dock and transient dimensions/zoom badge.
+- **Gallery View**: Browse the entire folder in a customizable grid via the fixed Gallery button on the Dock (`Shift+G`).
+- **Right-Click Context Menu**: All file, navigation, view, editing, annotation, Dock, and inspector tools live in the right-click menu on the canvas and Dock items.
 - **On-Demand Tools**: Sidebars (`Tools` / `Inspector`) and floating tool controls stay hidden until you activate them from the right-click menu or keyboard shortcuts.
 
 ## Features
